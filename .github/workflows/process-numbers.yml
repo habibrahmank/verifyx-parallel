@@ -35,21 +35,78 @@ jobs:
 
       - name: Split file into chunks
         id: split
-        run: |
-          python -c "
-          import pandas as pd
-          import os
-          import json
-          
-          file_path = '${{ github.event.inputs.excel_file }}'
-          if not os.path.exists(file_path):
-              raise FileNotFoundError(f'File not found: {file_path}. Please upload it to the repository first.')
-          
-          if file_path.endswith('.csv'):
-              df = pd.read_csv(file_path, dtype=str)
-          else:
-              df = pd.read_excel(file_path, dtype=str)
-          
-          num_col = next((col for col in df.columns if str(col).strip().lower() == 'number'), None)
-          if not num_col:
-              raise ValueError('Column \"Number\"
+        run: python src/splitter.py "${{ github.event.inputs.excel_file }}" "${{ github.event.inputs.parallel_jobs }}"
+
+      - name: Upload chunks
+        uses: actions/upload-artifact@v4
+        with:
+          name: chunks
+          path: ./chunks/
+
+  process-chunk:
+    needs: split-file
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        chunk_id: ${{ fromJson(needs.split-file.outputs.matrix) }}
+      fail-fast: false
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download chunks
+        uses: actions/download-artifact@v4
+        with:
+          name: chunks
+          path: ./chunks
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install dependencies
+        run: pip install -r src/requirements.txt
+
+      - name: Process chunk
+        env:
+          WEBSITE_URL: ${{ github.event.inputs.website_url }}
+          CHUNK_ID: ${{ matrix.chunk_id }}
+        run: python src/processor.py
+
+      - name: Upload result
+        uses: actions/upload-artifact@v4
+        with:
+          name: result-${{ matrix.chunk_id }}
+          path: result_${{ matrix.chunk_id }}.xlsx
+
+  merge-results:
+    needs: process-chunk
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all results
+        uses: actions/download-artifact@v4
+        with:
+          pattern: result-*
+          path: ./results/
+          merge-multiple: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install pandas
+        run: pip install pandas openpyxl
+
+      - name: Merge results
+        run: python src/merger.py
+
+      - name: Upload final result
+        uses: actions/upload-artifact@v4
+        with:
+          name: final-result
+          path: VerifyX_Final_Result.xlsx
