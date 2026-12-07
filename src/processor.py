@@ -25,7 +25,7 @@ def process_number(driver, number):
         except:
             pass
         
-        # Find input field
+        # Find input field (phone/email)
         input_locator = (By.CSS_SELECTOR, 'input[type="text"], input[type="email"], input[type="tel"], input[placeholder*="phone" i], input[placeholder*="email" i], input[name*="email" i], input[name*="phone" i]')
         input_elem = WebDriverWait(driver, 8).until(EC.element_to_be_clickable(input_locator))
         
@@ -36,19 +36,25 @@ def process_number(driver, number):
         input_elem.send_keys(number)
         time.sleep(1)
         
-        # Click Next button
-        next_locator = (By.XPATH, "//button[contains(translate(normalize-space(.), 'NEXT', 'next'), 'next')] | //input[@type='submit' and contains(translate(@value, 'NEXT', 'next'), 'next')] | //*[@role='button' and contains(translate(normalize-space(.), 'NEXT', 'next'), 'next')]")
+        # Click Next/Search button
+        next_locator = (By.XPATH, "//button[contains(translate(normalize-space(.), 'NEXT', 'next'), 'next')] | //button[contains(translate(normalize-space(.), 'SEARCH', 'search'), 'search')] | //input[@type='submit' and contains(translate(@value, 'NEXT', 'next'), 'next')] | //*[@role='button' and contains(translate(normalize-space(.), 'NEXT', 'next'), 'next')]")
         next_btn = WebDriverWait(driver, 8).until(EC.element_to_be_clickable(next_locator))
         next_btn.click()
         
-        time.sleep(3)
+        time.sleep(4)
         
-        # Check result (YAHAN APNI WEBSITE KE MUTABIQ TEXT CHANGE KAREIN)
+        # Check result based on page content
         page_source = driver.page_source.lower()
-        if "not found" in page_source or "invalid" in page_source or "does not exist" in page_source:
+        
+        # NO conditions (account does not exist)
+        if "let's get you logged in" in page_source or "what type of account" in page_source or "couldn't find your account" in page_source or "account not found" in page_source:
             return "NO"
-        elif "welcome" in page_source or "success" in page_source or "logged in" in page_source:
+        
+        # YES conditions (account exists)
+        elif "welcome" in page_source or "log in with password" in page_source or "log in with face" in page_source or "enter your password" in page_source or "we'll send a code" in page_source:
             return "YES"
+        
+        # If none of the above, mark as UNKNOWN
         else:
             return "UNKNOWN"
             
@@ -67,9 +73,9 @@ def main():
     options.add_argument('--disable-gpu')
     options.add_argument('--window-size=1920,1080')
     options.add_argument('--disable-blink-features=AutomationControlled')
-    options.add_argument('--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36')
+    options.add_argument('--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36')
     
-    # Selenium 4.6+ automatically manages the driver, no need for webdriver-manager
+    # Selenium 4.6+ automatically manages the driver
     driver = webdriver.Chrome(options=options)
     
     results = []
