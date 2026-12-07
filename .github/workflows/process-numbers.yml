@@ -1,0 +1,174 @@
+﻿name: VerifyX Parallel Processor
+
+on:
+  workflow_dispatch:
+    inputs:
+      excel_file:
+        description: 'Excel/CSV file name (e.g., numbers.xlsx)'
+        required: true
+        default: 'numbers.xlsx'
+      website_url:
+        description: 'Target website URL'
+        required: true
+        default: 'https://example.com'
+      parallel_jobs:
+        description: 'Number of parallel jobs (1-20)'
+        required: true
+        default: '10'
+
+jobs:
+  split-file:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.split.outputs.matrix }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install dependencies
+        run: pip install pandas openpyxl
+
+      - name: Split file into chunks
+        id: split
+        run: |
+          python -c "
+          import pandas as pd
+          import os
+          import json
+          
+          file_path = '${{ github.event.inputs.excel_file }}'
+          if not os.path.exists(file_path):
+              raise FileNotFoundError(f'File not found: {file_path}. Please upload it to the repository first.')
+          
+          if file_path.endswith('.csv'):
+              df = pd.read_csv(file_path, dtype=str)
+          else:
+              df = pd.read_excel(file_path, dtype=str)
+          
+          num_col = next((col for col in df.columns if str(col).strip().lower() == 'number'), None)
+          if not num_col:
+              raise ValueError('Column \"Number\" not found in the file.')
+          
+          numbers = df[num_col].dropna().astype(str).str.strip().tolist()
+          numbers = [n for n in numbers if n]
+          
+          total = len(numbers)
+          parallel_jobs = int('${{ github.event.inputs.parallel_jobs }}')
+          chunk_size = max(1, (total + parallel_jobs - 1) // parallel_jobs)
+          
+          os.makedirs('./chunks', exist_ok=True)
+          
+          chunk_ids = []
+          for i in range(parallel_jobs):
+              start = i * chunk_size
+              end = min(start + chunk_size, total)
+              if start >= total:
+                  break
+              chunk_df = pd.DataFrame({'Number': numbers[start:end]})
+              chunk_df.to_excel(f'./chunks/chunk_{i}.xlsx', index=False)
+              chunk_ids.append(i)
+          
+          matrix_json = json.dumps(chunk_ids)
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              f.write(f'matrix={matrix_json}\n')
+          print(f'Created {len(chunk_ids)} chunks from {total} numbers.')
+          "
+
+      - name: Upload chunks
+        uses: actions/upload-artifact@v4
+        with:
+          name: chunks
+          path: ./chunks/
+
+  process-chunk:
+    needs: split-file
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        chunk_id: ${{ fromJson(needs.split-file.outputs.matrix) }}
+      fail-fast: false
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download chunks
+        uses: actions/download-artifact@v4
+        with:
+          name: chunks
+          path: ./chunks
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install Chrome
+        run: |
+          wget -q -O - https://dl.google.com/linux/linux_signing_key.pub | sudo apt-key add -
+          sudo sh -c 'echo "deb [arch=amd64] http://dl.google.com/linux/chrome/deb/ stable main" >> /etc/apt/sources.list.d/google.list'
+          sudo apt-get update
+          sudo apt-get install -y google-chrome-stable
+
+      - name: Install dependencies
+        run: pip install -r src/requirements.txt
+
+      - name: Process chunk
+        env:
+          WEBSITE_URL: ${{ github.event.inputs.website_url }}
+          CHUNK_ID: ${{ matrix.chunk_id }}
+        run: python src/processor.py
+
+      - name: Upload result
+        uses: actions/upload-artifact@v4
+        with:
+          name: result-${{ matrix.chunk_id }}
+          path: result_${{ matrix.chunk_id }}.xlsx
+
+  merge-results:
+    needs: process-chunk
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all results
+        uses: actions/download-artifact@v4
+        with:
+          pattern: result-*
+          path: ./results/
+          merge-multiple: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install pandas
+        run: pip install pandas openpyxl
+
+      - name: Merge results
+        run: |
+          python -c "
+          import pandas as pd
+          import glob
+          
+          files = glob.glob('./results/*.xlsx')
+          if not files:
+              raise FileNotFoundError('No result files found')
+          
+          dfs = [pd.read_excel(f) for f in files]
+          final_df = pd.concat(dfs, ignore_index=True)
+          final_df.to_excel('VerifyX_Final_Result.xlsx', index=False)
+          print(f'Successfully merged {len(final_df)} records.')
+          "
+
+      - name: Upload final result
+        uses: actions/upload-artifact@v4
+        with:
+          name: final-result
+          path: VerifyX_Final_Result.xlsx
