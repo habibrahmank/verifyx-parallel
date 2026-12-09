@@ -5,112 +5,32 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.chrome.options import Options
-from selenium.common.exceptions import TimeoutException, ElementClickInterceptedException
 import time
 
 WEBSITE_URL = os.environ.get('WEBSITE_URL')
 CHUNK_ID = os.environ.get('CHUNK_ID', '0')
 
-def handle_cookies(driver):
-    """Multiple methods se cookies handle karein"""
-    time.sleep(3)
-    
-    # Method 1: Common cookie button selectors
-    cookie_selectors = [
-        "//button[contains(translate(normalize-space(.), 'ACCEPT', 'accept'), 'accept')]",
-        "//button[contains(translate(normalize-space(.), 'ALLOW', 'allow'), 'allow')]",
-        "//button[contains(translate(normalize-space(.), 'AGREE', 'agree'), 'agree')]",
-        "//button[contains(translate(normalize-space(.), 'ALLOW ALL', 'allow all'), 'allow all')]",
-        "//button[contains(translate(normalize-space(.), 'ACCEPT ALL', 'accept all'), 'accept all')]",
-        "//button[contains(translate(normalize-space(.), 'GOT IT', 'got it'), 'got it')]",
-        "//button[contains(translate(normalize-space(.), 'OK', 'ok'), 'ok')]",
-        "//button[contains(translate(normalize-space(.), 'COOKIES', 'cookies'), 'cookies')]",
-        "//a[contains(translate(normalize-space(.), 'ACCEPT', 'accept'), 'accept')]",
-        "//div[@role='button' and contains(translate(normalize-space(.), 'ACCEPT', 'accept'), 'accept')]",
-        "//div[@role='button' and contains(translate(normalize-space(.), 'ALLOW', 'allow'), 'allow')]",
-        "//div[@aria-label='Allow essential and optional cookies']",
-        "//button[@aria-label='Allow essential and optional cookies']",
-        "//button[@aria-label='Allow all cookies']",
-        "//button[contains(text(), 'Allow')]",
-        "//button[contains(text(), 'Accept')]"
-    ]
-    
-    for selector in cookie_selectors:
-        try:
-            cookie_btn = WebDriverWait(driver, 2).until(
-                EC.element_to_be_clickable((By.XPATH, selector))
-            )
-            driver.execute_script("arguments[0].scrollIntoView(true);", cookie_btn)
-            time.sleep(0.5)
-            driver.execute_script("arguments[0].click();", cookie_btn)
-            print(f"Cookie accepted using selector: {selector[:50]}")
-            time.sleep(2)
-            return True
-        except:
-            continue
-    
-    # Method 2: JavaScript se popup close karein
-    try:
-        driver.execute_script("""
-            var closeButtons = document.querySelectorAll('[aria-label*="Close"], [aria-label*="close"], .close, [class*="close"]');
-            closeButtons.forEach(function(btn) {
-                if (btn.offsetParent !== null) {
-                    btn.click();
-                }
-            });
-        """)
-        time.sleep(1)
-        print("Tried closing popups via JavaScript")
-    except:
-        pass
-    
-    # Method 3: Esc key press karein
-    try:
-        from selenium.webdriver.common.keys import Keys
-        body = driver.find_element(By.TAG_NAME, "body")
-        body.send_keys(Keys.ESCAPE)
-        time.sleep(1)
-        print("Pressed ESC key")
-    except:
-        pass
-    
-    return False
-
 def process_number(driver, number, idx):
     try:
         print(f"\n--- Processing {number} ---")
         driver.get(WEBSITE_URL)
-        time.sleep(5)
         
-        # Screenshot before cookie handling
-        driver.save_screenshot(f'screenshot_{CHUNK_ID}_{idx}_1_loaded.png')
+        # Cloudflare ya initial load ke liye wait karein
+        time.sleep(6)
         
-        # Cookies handle karein
-        handle_cookies(driver)
-        
-        # Screenshot after cookie handling
-        driver.save_screenshot(f'screenshot_{CHUNK_ID}_{idx}_2_after_cookies.png')
-        
-        # Find input field (phone/email)
+        # T-Mobile specific aur general input selectors
         input_selectors = [
-            'input[type="text"]',
-            'input[type="email"]',
-            'input[type="tel"]',
-            'input[placeholder*="phone" i]',
-            'input[placeholder*="email" i]',
-            'input[placeholder*="number" i]',
-            'input[name*="email" i]',
-            'input[name*="phone" i]',
-            'input[id*="email" i]',
-            'input[id*="phone" i]',
-            'input[aria-label*="phone" i]',
-            'input[aria-label*="email" i]'
+            '#username', '#email', '#phone', '#loginID',
+            'input[name="username"]', 'input[name="email"]', 'input[name="phone"]',
+            'input[placeholder*="Username" i]', 'input[placeholder*="Account" i]',
+            'input[placeholder*="Phone" i]', 'input[placeholder*="Email" i]',
+            'input[type="text"]', 'input[type="email"]', 'input[type="tel"]'
         ]
         
         input_elem = None
         for selector in input_selectors:
             try:
-                input_elem = WebDriverWait(driver, 3).until(
+                input_elem = WebDriverWait(driver, 5).until(
                     EC.element_to_be_clickable((By.CSS_SELECTOR, selector))
                 )
                 if input_elem.is_displayed():
@@ -120,39 +40,37 @@ def process_number(driver, number, idx):
                 continue
         
         if not input_elem:
-            driver.save_screenshot(f'screenshot_{CHUNK_ID}_{idx}_3_no_input.png')
-            raise Exception("Input field not found - check screenshot")
+            print("Input field not found. Saving screenshot for debugging.")
+            driver.save_screenshot(f'screenshot_{CHUNK_ID}_{idx}_no_input.png')
+            return "ERROR"
         
-        # Click and type number
+        # Human ki tarah type karein (ek ek character)
         driver.execute_script("arguments[0].scrollIntoView(true);", input_elem)
-        time.sleep(0.5)
-        input_elem.click()
         time.sleep(1)
+        input_elem.click()
+        time.sleep(0.5)
         input_elem.clear()
         time.sleep(0.5)
-        input_elem.send_keys(number)
+        
+        for char in str(number):
+            input_elem.send_keys(char)
+            time.sleep(0.1)  # Realistic typing delay
         time.sleep(1)
         
-        # Screenshot after typing
-        driver.save_screenshot(f'screenshot_{CHUNK_ID}_{idx}_4_after_typing.png')
-        
-        # Click Next/Search button
+        # Next/Continue button selectors
         next_selectors = [
-            "//button[contains(translate(normalize-space(.), 'NEXT', 'next'), 'next')]",
-            "//button[contains(translate(normalize-space(.), 'SEARCH', 'search'), 'search')]",
-            "//button[contains(translate(normalize-space(.), 'FIND', 'find'), 'find')]",
-            "//button[contains(translate(normalize-space(.), 'CONTINUE', 'continue'), 'continue')]",
-            "//button[contains(translate(normalize-space(.), 'SUBMIT', 'submit'), 'submit')]",
-            "//input[@type='submit']",
-            "//button[@type='submit']",
-            "//*[@role='button' and contains(translate(normalize-space(.), 'NEXT', 'next'), 'next')]",
-            "//*[@role='button' and contains(translate(normalize-space(.), 'SEARCH', 'search'), 'search')]"
+            '//button[contains(text(), "Next")]',
+            '//button[contains(text(), "Continue")]',
+            '//button[contains(text(), "Sign In")]',
+            '//input[@type="submit" and contains(@value, "Next")]',
+            '//input[@type="submit" and contains(@value, "Continue")]',
+            'button[type="submit"]'
         ]
         
         next_btn = None
         for selector in next_selectors:
             try:
-                next_btn = WebDriverWait(driver, 3).until(
+                next_btn = WebDriverWait(driver, 5).until(
                     EC.element_to_be_clickable((By.XPATH, selector))
                 )
                 if next_btn.is_displayed():
@@ -162,49 +80,49 @@ def process_number(driver, number, idx):
                 continue
         
         if not next_btn:
-            driver.save_screenshot(f'screenshot_{CHUNK_ID}_{idx}_5_no_next_button.png')
-            raise Exception("Next button not found - check screenshot")
+            print("Next button not found. Saving screenshot.")
+            driver.save_screenshot(f'screenshot_{CHUNK_ID}_{idx}_no_next.png')
+            return "ERROR"
         
         driver.execute_script("arguments[0].scrollIntoView(true);", next_btn)
         time.sleep(0.5)
         driver.execute_script("arguments[0].click();", next_btn)
         
-        time.sleep(5)
+        # T-Mobile response ke liye wait karein
+        time.sleep(6)
         
-        # Screenshot after clicking next
-        driver.save_screenshot(f'screenshot_{CHUNK_ID}_{idx}_6_after_next.png')
+        # Screenshot after clicking next (Debugging ke liye)
+        driver.save_screenshot(f'screenshot_{CHUNK_ID}_{idx}_after_next.png')
         
-        # Check result based on page content
         page_source = driver.page_source.lower()
+        current_url = driver.current_url.lower()
         
-        # NO conditions (account does not exist)
-        if ("let's get you logged in" in page_source or 
-            "what type of account" in page_source or 
-            "couldn't find your account" in page_source or 
-            "account not found" in page_source or
-            "no search results" in page_source or
-            "no results found" in page_source):
+        # NO conditions (Account does not exist)
+        if ("couldn't find" in page_source or 
+            "account not found" in page_source or 
+            "invalid username" in page_source or 
+            "we couldn't find an account" in page_source or
+            "no search results" in page_source):
             return "NO"
         
-        # YES conditions (account exists)
+        # YES conditions (Account exists)
         elif ("welcome" in page_source or 
-              "log in with password" in page_source or 
-              "log in with face" in page_source or 
               "enter your password" in page_source or 
-              "we'll send a code" in page_source or
-              "send a code" in page_source or
-              "choose how you want" in page_source):
+              "verify your identity" in page_source or
+              "we've sent a code" in page_source or
+              "success" in current_url):
             return "YES"
         
-        # If none of the above, mark as UNKNOWN
         else:
-            driver.save_screenshot(f'screenshot_{CHUNK_ID}_{idx}_7_unknown.png')
             return "UNKNOWN"
             
     except Exception as e:
         error_msg = str(e)
         print(f"Error processing {number}: {error_msg}")
-        driver.save_screenshot(f'screenshot_{CHUNK_ID}_{idx}_error.png')
+        try:
+            driver.save_screenshot(f'screenshot_{CHUNK_ID}_{idx}_error.png')
+        except:
+            pass
         return "ERROR"
 
 def main():
@@ -212,7 +130,7 @@ def main():
     df = pd.read_excel(chunk_file, dtype=str)
     
     options = Options()
-    options.add_argument('--headless=new')  # New headless mode (less detectable)
+    options.add_argument('--headless=new')  # New headless mode is less detectable
     options.add_argument('--no-sandbox')
     options.add_argument('--disable-dev-shm-usage')
     options.add_argument('--disable-gpu')
@@ -223,14 +141,20 @@ def main():
     options.add_argument('--disable-infobars')
     options.add_argument('--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36')
     
-    # Remove webdriver flag
-    options.add_experimental_option('excludeSwitches', ['enable-automation'])
+    # Automation flags hide karein
+    options.add_experimental_option('excludeSwitches', ['enable-automation', 'enable-logging'])
     options.add_experimental_option('useAutomationExtension', False)
     
     driver = webdriver.Chrome(options=options)
     
-    # Remove navigator.webdriver flag
-    driver.execute_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
+    # Webdriver property ko JavaScript se hide karein (Cloudflare bypass)
+    driver.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument', {
+        'source': '''
+            Object.defineProperty(navigator, 'webdriver', {
+                get: () => undefined
+            });
+        '''
+    })
     
     results = []
     total = len(df)
