@@ -13,7 +13,7 @@ CHUNK_ID = os.environ.get('CHUNK_ID', '0')
 
 def handle_cookies(driver):
     """Multiple methods se cookies handle karein"""
-    time.sleep(2)
+    time.sleep(3)
     
     # Method 1: Common cookie button selectors
     cookie_selectors = [
@@ -74,23 +74,22 @@ def handle_cookies(driver):
     except:
         pass
     
-    # Method 4: Agar phir bhi popup hai to page reload karein
-    try:
-        driver.refresh()
-        time.sleep(3)
-        print("Page reloaded")
-    except:
-        pass
-    
     return False
 
-def process_number(driver, number):
+def process_number(driver, number, idx):
     try:
+        print(f"\n--- Processing {number} ---")
         driver.get(WEBSITE_URL)
-        time.sleep(4)
+        time.sleep(5)
+        
+        # Screenshot before cookie handling
+        driver.save_screenshot(f'screenshot_{CHUNK_ID}_{idx}_1_loaded.png')
         
         # Cookies handle karein
         handle_cookies(driver)
+        
+        # Screenshot after cookie handling
+        driver.save_screenshot(f'screenshot_{CHUNK_ID}_{idx}_2_after_cookies.png')
         
         # Find input field (phone/email)
         input_selectors = [
@@ -115,12 +114,14 @@ def process_number(driver, number):
                     EC.element_to_be_clickable((By.CSS_SELECTOR, selector))
                 )
                 if input_elem.is_displayed():
+                    print(f"Found input field with selector: {selector}")
                     break
             except:
                 continue
         
         if not input_elem:
-            raise Exception("Input field not found")
+            driver.save_screenshot(f'screenshot_{CHUNK_ID}_{idx}_3_no_input.png')
+            raise Exception("Input field not found - check screenshot")
         
         # Click and type number
         driver.execute_script("arguments[0].scrollIntoView(true);", input_elem)
@@ -131,6 +132,9 @@ def process_number(driver, number):
         time.sleep(0.5)
         input_elem.send_keys(number)
         time.sleep(1)
+        
+        # Screenshot after typing
+        driver.save_screenshot(f'screenshot_{CHUNK_ID}_{idx}_4_after_typing.png')
         
         # Click Next/Search button
         next_selectors = [
@@ -152,18 +156,23 @@ def process_number(driver, number):
                     EC.element_to_be_clickable((By.XPATH, selector))
                 )
                 if next_btn.is_displayed():
+                    print(f"Found next button with selector: {selector}")
                     break
             except:
                 continue
         
         if not next_btn:
-            raise Exception("Next button not found")
+            driver.save_screenshot(f'screenshot_{CHUNK_ID}_{idx}_5_no_next_button.png')
+            raise Exception("Next button not found - check screenshot")
         
         driver.execute_script("arguments[0].scrollIntoView(true);", next_btn)
         time.sleep(0.5)
         driver.execute_script("arguments[0].click();", next_btn)
         
         time.sleep(5)
+        
+        # Screenshot after clicking next
+        driver.save_screenshot(f'screenshot_{CHUNK_ID}_{idx}_6_after_next.png')
         
         # Check result based on page content
         page_source = driver.page_source.lower()
@@ -189,10 +198,13 @@ def process_number(driver, number):
         
         # If none of the above, mark as UNKNOWN
         else:
+            driver.save_screenshot(f'screenshot_{CHUNK_ID}_{idx}_7_unknown.png')
             return "UNKNOWN"
             
     except Exception as e:
-        print(f"Error processing {number}: {str(e)}")
+        error_msg = str(e)
+        print(f"Error processing {number}: {error_msg}")
+        driver.save_screenshot(f'screenshot_{CHUNK_ID}_{idx}_error.png')
         return "ERROR"
 
 def main():
@@ -200,7 +212,7 @@ def main():
     df = pd.read_excel(chunk_file, dtype=str)
     
     options = Options()
-    options.add_argument('--headless')
+    options.add_argument('--headless=new')  # New headless mode (less detectable)
     options.add_argument('--no-sandbox')
     options.add_argument('--disable-dev-shm-usage')
     options.add_argument('--disable-gpu')
@@ -208,10 +220,17 @@ def main():
     options.add_argument('--disable-blink-features=AutomationControlled')
     options.add_argument('--disable-notifications')
     options.add_argument('--disable-popup-blocking')
+    options.add_argument('--disable-infobars')
     options.add_argument('--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36')
     
-    # Selenium 4.6+ automatically manages the driver
+    # Remove webdriver flag
+    options.add_experimental_option('excludeSwitches', ['enable-automation'])
+    options.add_experimental_option('useAutomationExtension', False)
+    
     driver = webdriver.Chrome(options=options)
+    
+    # Remove navigator.webdriver flag
+    driver.execute_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
     
     results = []
     total = len(df)
@@ -221,7 +240,7 @@ def main():
             number = str(row['Number']).strip()
             print(f"Processing {idx+1}/{total}: {number}")
             
-            result = process_number(driver, number)
+            result = process_number(driver, number, idx)
             results.append({'Number': number, 'Result': result})
             
             if (idx + 1) % 5 == 0:
