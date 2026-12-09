@@ -6,6 +6,7 @@ from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.chrome.options import Options
 import time
+import random
 
 WEBSITE_URL = os.environ.get('WEBSITE_URL')
 CHUNK_ID = os.environ.get('CHUNK_ID', '0')
@@ -13,7 +14,8 @@ CHUNK_ID = os.environ.get('CHUNK_ID', '0')
 def process_number(driver, number, idx):
     try:
         driver.get(WEBSITE_URL)
-        time.sleep(5) # Cloudflare/Load wait
+        # Random wait taake bot detect na ho (4 se 7 seconds)
+        time.sleep(random.uniform(4, 7)) 
         
         input_selectors = [
             '#username', '#email', '#phone', '#loginID',
@@ -26,26 +28,29 @@ def process_number(driver, number, idx):
         input_elem = None
         for selector in input_selectors:
             try:
-                input_elem = WebDriverWait(driver, 5).until(EC.element_to_be_clickable((By.CSS_SELECTOR, selector)))
+                input_elem = WebDriverWait(driver, 8).until(EC.element_to_be_clickable((By.CSS_SELECTOR, selector)))
                 if input_elem.is_displayed():
                     break
             except:
                 continue
-        
+                
         if not input_elem:
-            return "ERROR"
-        
+            driver.save_screenshot(f'error_no_input_{CHUNK_ID}_{idx}.png')
+            return "ERROR_NO_INPUT"
+            
         driver.execute_script("arguments[0].scrollIntoView(true);", input_elem)
-        time.sleep(1)
+        time.sleep(random.uniform(0.5, 1.5))
         input_elem.click()
         time.sleep(0.5)
         input_elem.clear()
         time.sleep(0.5)
         
+        # Human ki tarah ek ek character type karein
         for char in str(number):
             input_elem.send_keys(char)
-            time.sleep(0.1)
-        time.sleep(1)
+            time.sleep(random.uniform(0.05, 0.15))
+            
+        time.sleep(random.uniform(1, 2))
         
         next_selectors = [
             '//button[contains(text(), "Next")]', '//button[contains(text(), "Continue")]',
@@ -55,30 +60,44 @@ def process_number(driver, number, idx):
         next_btn = None
         for selector in next_selectors:
             try:
-                next_btn = WebDriverWait(driver, 5).until(EC.element_to_be_clickable((By.XPATH, selector)))
+                next_btn = WebDriverWait(driver, 8).until(EC.element_to_be_clickable((By.XPATH, selector)))
                 if next_btn.is_displayed():
                     break
             except:
                 continue
-        
+                
         if not next_btn:
-            return "ERROR"
-        
+            driver.save_screenshot(f'error_no_next_{CHUNK_ID}_{idx}.png')
+            return "ERROR_NO_NEXT"
+            
         driver.execute_script("arguments[0].scrollIntoView(true);", next_btn)
         time.sleep(0.5)
         driver.execute_script("arguments[0].click();", next_btn)
-        time.sleep(5)
+        
+        # Response ka wait
+        time.sleep(random.uniform(5, 8))
+        
+        # Debugging screenshot after next click
+        driver.save_screenshot(f'debug_after_next_{CHUNK_ID}_{idx}.png')
         
         page_source = driver.page_source.lower()
         
-        if ("couldn't find" in page_source or "account not found" in page_source or "invalid username" in page_source):
+        # NO conditions
+        if ("couldn't find" in page_source or "account not found" in page_source or "invalid username" in page_source or "let's get you logged in" in page_source or "what type of account" in page_source):
             return "NO"
-        elif ("welcome" in page_source or "enter your password" in page_source or "verify your identity" in page_source):
+        # YES conditions
+        elif ("welcome" in page_source or "enter your password" in page_source or "verify your identity" in page_source or "log in with" in page_source or "we'll send a code" in page_source):
             return "YES"
         else:
             return "UNKNOWN"
             
     except Exception as e:
+        error_msg = str(e)
+        print(f"Exception for {number}: {error_msg}")
+        try:
+            driver.save_screenshot(f'error_exception_{CHUNK_ID}_{idx}.png')
+        except:
+            pass
         return "ERROR"
 
 def main():
@@ -87,7 +106,7 @@ def main():
     
     options = Options()
     options.add_argument('--headless=new')
-    options.add_argument('--no-s')
+    options.add_argument('--no-sandbox')
     options.add_argument('--disable-dev-shm-usage')
     options.add_argument('--disable-gpu')
     options.add_argument('--window-size=1920,1080')
@@ -109,24 +128,20 @@ def main():
         for idx, row in df.iterrows():
             number = str(row['Number']).strip()
             print(f"Processing {idx+1}/{total}: {number}")
-            
             result = process_number(driver, number, idx)
             results.append({'Number': number, 'Result': result})
             
-            # 🔥 AUTO-SAVE FEATURE: Har 20 numbers ke baad file save karega
-            # Taake agar crash ho, toh ab tak ka data lost na ho
-            if (idx + 1) % 20 == 0 or (idx + 1) == total:
+            # Auto-save har 10 numbers ke baad (Crash hone par data bachane ke liye)
+            if (idx + 1) % 10 == 0 or (idx + 1) == total:
                 temp_df = pd.DataFrame(results)
                 temp_df.to_excel(result_file, index=False)
-                print(f"💾 Auto-saved progress: {idx+1}/{total}")
+                print(f"💾 Auto-saved: {idx+1}/{total}")
                 
     finally:
         driver.quit()
-    
-    # Final save (just to be sure)
-    final_df = pd.DataFrame(results)
-    final_df.to_excel(result_file, index=False)
-    print(f"✅ Chunk {CHUNK_ID} completed: {len(results)} numbers processed")
+        final_df = pd.DataFrame(results)
+        final_df.to_excel(result_file, index=False)
+        print(f"✅ Chunk {CHUNK_ID} completed.")
 
 if __name__ == '__main__':
     main()
