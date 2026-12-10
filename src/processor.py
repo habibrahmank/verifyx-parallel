@@ -5,6 +5,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.chrome.options import Options
+from selenium.webdriver.common.keys import Keys
 import time
 import random
 
@@ -45,13 +46,13 @@ def process_number(driver, number, idx):
         print(f"\n--- Processing {number} ---")
         driver.get(WEBSITE_URL)
         
-        # Random human-like wait (4-7 seconds)
+        # Cloudflare/initial load ke liye wait
         time.sleep(random.uniform(4, 7))
         
         # Cookies handle karein
         handle_cookies(driver)
         
-        # Input field dhoondhein
+        # Input field dhoondhein (T-Mobile specific + general)
         input_selectors = [
             '#username', '#email', '#phone', '#loginID',
             'input[name="username"]', 'input[name="email"]', 'input[name="phone"]',
@@ -77,7 +78,7 @@ def process_number(driver, number, idx):
             print("ERROR: Input field not found")
             return "ERROR"
         
-        # Human ki tarah type karein
+        # Human ki tarah type karein (ek ek character)
         driver.execute_script("arguments[0].scrollIntoView(true);", input_elem)
         time.sleep(1)
         input_elem.click()
@@ -123,7 +124,7 @@ def process_number(driver, number, idx):
         time.sleep(0.5)
         driver.execute_script("arguments[0].click();", next_btn)
         
-        # Response ka wait (5-8 seconds)
+        # Response ka wait
         time.sleep(random.uniform(5, 8))
         
         # Debugging screenshot
@@ -139,7 +140,8 @@ def process_number(driver, number, idx):
             "what type of account" in page_source or
             "couldn't find your account" in page_source or
             "account not found" in page_source or
-            "invalid username" in page_source):
+            "invalid username" in page_source or
+            "we couldn't find an account" in page_source):
             print(f"Result for {number}: NO")
             return "NO"
         
@@ -148,12 +150,17 @@ def process_number(driver, number, idx):
         # ============================================
         elif ("welcome" in page_source or
               "enter your password" in page_source or
+              "log in with password" in page_source or
               "log in with face" in page_source or
               "verify your identity" in page_source or
               "continue with face" in page_source or
-              "password" in page_source or
               "we'll send a code" in page_source or
-              "send a code" in page_source):
+              "send a code" in page_source or
+              "choose how you want" in page_source or
+              "log in using your phone" in page_source or
+              "sim authentication" in page_source or
+              "we'll use sim authentication" in page_source or
+              "password" in page_source):
             print(f"Result for {number}: YES")
             return "YES"
         
@@ -210,7 +217,7 @@ def main():
             result = process_number(driver, number, idx)
             results.append({'Number': number, 'Result': result})
             
-            # 🔥 AUTO-SAVE: Har 20 numbers ke baad data save karega
+            # 🔥 AUTO-SAVE: Har 20 numbers ke baad file save karega
             if (idx + 1) % 20 == 0 or (idx + 1) == total:
                 temp_df = pd.DataFrame(results)
                 temp_df.to_excel(result_file, index=False)
